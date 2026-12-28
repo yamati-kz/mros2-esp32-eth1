@@ -2,7 +2,7 @@
 
 作成日：2026年12月28日
 
-このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んだ作業用ブランチです。`ethernet-spi` は変更せずに残します。mros2 PR 67は含まないので、手順4-1で適用します。
+このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2 PR 67は含まないので、手順4-1で適用します。
 
 ## 1. 目的と進め方
 
@@ -20,7 +20,14 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 - **Jazzyにはmros2 PR 67が必要です。** 12月28日時点で未マージです。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
 - **PR 27のブランチは、そのままではEthernetのテストに使えません。** ルートの `CMakeLists.txt` にEthernetのソースが登録されていないためです。登録済みの `ethernet-spi` から分岐した、このブランチを使います。
 
-この手順のうちGit操作（取得、PR 67の適用、`ethernet-jazzy` のマージ）は、12月28日に新しいクローンで実行し、コンフリクトなしを確認しました。Dockerでのビルド、書き込み、通信は未確認です。
+2026年12月28日に、次のところまで実機で確認しました。詳しい結果は第7章にあります。
+
+| 構成 | 状態 |
+| --- | --- |
+| ESP32-S3（Wi-Fi） | 合格（6-5の修正前のコード） |
+| M5Stack Basic ＋ LAN Module 13.2（Ethernet） | 合格 |
+| ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
+| M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
 
 ## 2. 構成と準備するもの
 
@@ -35,10 +42,10 @@ flowchart LR
   R <-->|LAN| J
 ```
 
-- **Lenovo**（x86_64）：Dockerは未導入です。イメージのダウンロードは圧縮状態で約5 GBあります。
-- **ESP32ボード**：Lenovoの `/dev/ttyUSB0` にCP2102N経由の機器が見えています。チップの種類は手順4-1で確認します。
+- **Lenovo**（x86_64）：Dockerのイメージは、ダウンロードが約5 GB、展開後が約13 GBです。
+- **ESP32ボード**：ESP32-S3は `/dev/ttyUSB0`、M5Stack Basicは `/dev/ttyACM1` に見えました。番号は接続する順番で変わるので、`ls -l /dev/serial/by-id` で確かめます。
 - **テスト1**：2.4 GHz専用のSSIDを使います。5 GHzと共用のSSID（バンドステアリング）は避けます。
-- **テスト2**：W5500モジュール、3.3 V電源、LANケーブルを使います。
+- **テスト2**：M5Stack Basic ＋ LAN Module 13.2、またはESP32-S3 ＋ WIZ850io（別に3.3 V電源が必要）と、LANケーブルを使います。配線が不要で、動作を確認できているM5Stackをおすすめします。
 - **Jetson Orin**：ESP32と同じルーター（同じサブネット）につなぎます。
 
 ESP-IDFは、v5系で番号が最も新しい [v5.5.7](https://github.com/espressif/esp-idf/releases/tag/v5.5.7)（2026年12月16日公開）に固定します。Dockerの `latest` タグは使いません。
@@ -73,7 +80,10 @@ RUN . "$IDF_PATH/export.sh" && python3 -m pip install --no-cache-dir Jinja2
 RUN mkdir -p -m 1777 /opt/esp/root_managed_components
 EOF
 docker build -t mros2-idf:v5.5.7 ~/mros2-esp32-jazzy/docker
+docker images mros2-idf
 ```
+
+最後に `mros2-idf:v5.5.7` が表示されれば完成です。途中の `DEPRECATED: The legacy builder is deprecated` は警告なので、そのまま進めて問題ありません。
 
 ### 3-3. 起動スクリプトを作る
 
@@ -100,6 +110,8 @@ chmod +x ~/mros2-esp32-jazzy/idf.sh
 
 ポートが違うときは、`PORT=/dev/ttyUSB1 ~/mros2-esp32-jazzy/idf.sh ...` のように指定します。
 
+**`idf.sh` は、4-1でソースを取得してから実行します。** 先に実行すると、Dockerが管理者権限で空の `mros2-esp32` フォルダを作り、ソースを取得できなくなります。
+
 ## 4. テスト1（Wi-Fi）：ESP32に書き込む
 
 ### 4-1. ソースを取得し、Jazzy対応を入れる
@@ -125,15 +137,22 @@ git -C mros2/embeddedRTPS rev-parse --short HEAD
 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyUSB0 chip_id
 ```
 
+`Chip is ESP32-S3 ...` のように表示されます。
+
 ### 4-2. Wi-Fiを設定する
 
-`wifi_secrets.h` は `.gitignore` の対象なので、誤ってコミットする心配がありません。SSIDとパスワードは自分の値に書き換えます。
+次のコマンドは、SSIDとパスワードを聞いて `wifi_secrets.h` に保存します。パスワードは入力しても画面に出ず、コマンドの履歴にも残りません。
 
 ```bash
-cat > ~/mros2-esp32-jazzy/mros2-esp32/platform/wifi/wifi_secrets.h <<'EOF'
-#define ESP_WIFI_SSID "自分のSSID"
-#define ESP_WIFI_PASS "自分のパスワード"
-EOF
+read -rp 'SSID: ' S && read -rsp 'パスワード: ' P && printf '#define ESP_WIFI_SSID "%s"\n#define ESP_WIFI_PASS "%s"\n' "$S" "$P" > ~/mros2-esp32-jazzy/mros2-esp32/platform/wifi/wifi_secrets.h; unset S P; echo
+```
+
+SSIDやパスワードに `"` か `\` が含まれるときは、`nano` などで直接書き、その文字の前に `\` を付けます。
+
+**名前の似た `wifi_secrets.example.h` には書かないでください。** こちらはGitの管理対象なので、誤って公開するおそれがあります。`wifi_secrets.h` は `.gitignore` の対象です。次のコマンドで何も表示されなければ、見本ファイルは変更されていません。
+
+```bash
+git -C ~/mros2-esp32-jazzy/mros2-esp32 status --short platform/wifi
 ```
 
 ### 4-3. ビルドする
@@ -168,7 +187,7 @@ publishing msg: 'Hello from mros2-esp32 onto ...'
 
 ## 5. Jetson Orin：Jazzyで受信・返信する
 
-この章のコマンドは、すべてJetsonのターミナルで実行します。
+この章のコマンドは、すべてJetsonで実行します。LenovoからSSHで入って実行してもかまいません。
 
 ### 5-1. 環境を設定する
 
@@ -183,7 +202,7 @@ export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
 ros2 daemon stop
 ```
 
-mros2側のドメインIDは0に固定されています。新しいターミナルを開くたびに、この設定をやり直します。
+mros2側のドメインIDは0に固定されています。新しいターミナルを開くたびに、この設定をやり直します。`RMW_IMPLEMENTATION` を `rmw_zenoh_cpp` にする設定ファイルを読み込むと、ESP32と通信できません。
 
 ### 5-2. ネットワークを確認する
 
@@ -211,6 +230,13 @@ ros2 run mros2_echoreply_string echoreply_node
 
 このパッケージの既定はC++14なので、JazzyのヘッダーにあわせてC++17を指定しています。
 
+2回目からは、5-1の設定のあと、次の2行だけで動きます。
+
+```bash
+source ~/mros2_ws/install/setup.bash
+ros2 run mros2_echoreply_string echoreply_node
+```
+
 ### 5-4. 合否を判定する
 
 - [ ] Jetsonに `Subscribed msg: 'Hello from mros2-esp32 ...'` が出る（ESP32 → Jetson）
@@ -218,11 +244,16 @@ ros2 run mros2_echoreply_string echoreply_node
 - [ ] ESP32のモニターに `publisher matched` と `subscriber matched` の両方が出る
 - [ ] 5分続けて動かし、番号が増え続ける
 
+起動直後の数件は、互いを見つける前に送られるため、届かなくても問題ありません。
+
 ## 6. テスト2（Ethernet）：W5500で確認する
 
-テスト1に合格してから進みます。以下はESP32-S3-DevKitC-1とWIZ850io（W5500）の例です。
+テスト1に合格してから進みます。使うボードで手順が分かれます。
 
-### 6-1. 配線する
+- **M5Stack Basic ＋ LAN Module 13.2**：6-2 → 6-4
+- **ESP32-S3-DevKitC-1 ＋ WIZ850io**：6-1 → 6-2 → 6-3
+
+### 6-1. ESP32-S3とWIZ850ioを配線する
 
 電源を切った状態でつなぎます。[sub_uint16_ethernetのREADME](../workspace/sub_uint16_ethernet/README.md)と同じ配線です。
 
@@ -235,10 +266,17 @@ ros2 run mros2_echoreply_string echoreply_node
 | GPIO4 | INTn | Interrupt |
 | GPIO9 | RSTn | PHY Reset |
 
+WIZ850io側のピンは、LANコネクタのある面を上、差し込み口を上に向けたとき、上から次の順に並びます。裏から見ると左右が逆になります。
+
+- 左の列：GND、GND、MOSI、SCLK、SCNn、INTn
+- 右の列：GND、3.3V、3.3V、NC、RSTn、MISO
+
 WIZ850ioの消費電流は実測130 mAです。2025年1月の動作確認では、3.3 Vを三端子レギュレーターから供給しました。その場合は次の2点に注意します。
 
 - ESP32、WIZ850io、レギュレーターのGNDをすべてつなぎます。
 - レギュレーターの3.3 V出力と、ESP32の `3V3` ピンはつなぎません。
+
+配線を終えたら、電源を入れる前に、テスターで各線の両端の導通と、3.3 VとGNDがショートしていないことを確認します。
 
 ### 6-2. Ethernet実装を載せる（Lenovo）
 
@@ -247,7 +285,10 @@ cd ~/mros2-esp32-jazzy/mros2-esp32
 git switch -c jazzy-eth-test
 git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-jazzy
 git merge --no-edit FETCH_HEAD
+git -C mros2/embeddedRTPS rev-parse --short HEAD
 ```
+
+最後の表示が `451763e` のままなら、Jazzy対応は残っています。あとで `ethernet-jazzy` の更新を取り込むときは、`git switch` を除いて同じコマンドを実行します。
 
 ### 6-3. Ethernet用に設定し、ビルドして書き込む（Lenovo）
 
@@ -266,13 +307,13 @@ grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
 ```
 
 - RST以外のピンは、ESP32-S3の既定値が上の配線と一致します。`grep` の結果でも確認します。
-- M5Stack Basic ＋ LAN Module 13.2を使う場合は、6-4の手順に置き換えます。
+- `sdkconfig.defaults` を上書きするので、Wi-Fiに戻すときは4-3をやり直します。
 
 ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4をもう一度行います。
 
 ### 6-4. M5Stack Basic ＋ LAN Module 13.2を使う場合（Lenovo）
 
-配線は不要です。モジュール側の切り替えを、CS = G5、RST = G0、INT = G35にします。6-2のあと、6-3の代わりに次を実行します。ポートは `ls -l /dev/serial/by-id` で確かめます。
+配線は不要です。モジュール側の切り替えを、CS = G5、RST = G0、INT = G35にし、LANケーブルをルーターにつなぎます。6-2のあと、次を実行します。`/dev/ttyACM1` は、`ls -l /dev/serial/by-id` で確かめたポートに変えます。設定とビルド結果は、ESP32-S3用とは別のファイルに保存されます。
 
 ```bash
 cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
@@ -298,6 +339,8 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 
 起動時に `gpio_pullup_en: GPIO number error` が出ますが、GPIO35に内蔵プルアップがないためで、動作に影響はありません。
 
+ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4をもう一度行います。
+
 ### 6-5. 起動処理と設定の修正点
 
 2026-12-28に、次の点を直しました。
@@ -306,7 +349,31 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 - リンクとDHCPの待ち時間に、Wi-Fi側と同じ180秒の上限を付けました。時間内にアドレスが取れなければ、`no IP address within ... ms` を出して起動を中止します。上限は `CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS` で変えられます。
 - 起動中にリンクが切れても失敗とせず、上限まで待ちます。
 - Ethernetの設定項目を、`sub_uint16_ethernet/main` からコンポーネントの `Kconfig` へ移しました。どのアプリでも、ファイルをコピーせずに `sdkconfig` だけで切り替えられます。`menuconfig` では「Component config」→「mros2-esp32」にあります。
-- Ethernetを選んだときは `wifi.c` をビルドから除きます。Wi-FiのないESP32-P4でもビルドできます（ビルドのみ確認。実機は未確認）。
+- Ethernetを選んだときは `wifi.c` をビルドから除きます。Wi-FiのないESP32-P4でもビルドできます。
+- W5500を2台つなぐとき、それぞれのドライバーを使うように直しました（実機は未確認）。
+
+### 6-6. M5Stack Unit PoE-P4を使う場合（入荷待ち、実機は未確認）
+
+ESP32-P4に内蔵のEthernetとIP101を使います。ビルドは次の設定で成功しています。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
+cat > sdkconfig.defaults.poe_p4 <<'EOF'
+CONFIG_LWIP_IPV6=n
+CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
+CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=y
+CONFIG_EXAMPLE_ETH_PHY_IP101=y
+EOF
+~/mros2-esp32-jazzy/idf.sh idf.py -B build_poe_p4 \
+  -DIDF_TARGET=esp32p4 -DSDKCONFIG=sdkconfig.poe_p4 \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.poe_p4 \
+  build
+```
+
+書き込む前に、次の2点を確認します。
+
+- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。
+- **チップの版**：`esptool.py chip_id` で調べます。ESP-IDF v5.5.7の既定はv3.1以降向けです。v1.xなど3.0より前なら `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` を、v3.0なら `CONFIG_ESP32P4_REV_MIN_300=y` を設定に足します。
 
 ## 7. 結果を記録する
 
@@ -322,7 +389,7 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 
 テスト2の構成は、`ethernet-jazzy`（`909ced0`）を取り込んだ以外、テスト1と同じです。数えた番号は2〜314で、0番と1番が届いていない理由もテスト1と同じです。
 
-6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスを待たずに起動を中止することも確認しました。
+6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスが取れる前に時間切れになり、起動を中止することも確認しました。その後に `wifi.c` をビルドから除いた版（`8aeb2e7`）でも、短時間の双方向通信を確認しました。修正後のWi-Fi版は、ビルドのみ確認しています。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
@@ -334,26 +401,28 @@ git log --oneline -1
 git submodule status --recursive
 ```
 
-PR 27には、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を適用したことを書きます。ログを貼る前に、SSIDなどが含まれていないか確認します。
+PRには、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を適用したことを書きます。ログを貼る前に、SSIDなどが含まれていないか確認します。
 
 ## 8. うまくいかないとき
 
 | 症状 | 確認すること |
 | --- | --- |
 | `permission denied`（Docker） | ログインし直したか。`id -nG` に `docker` が出るか |
-| `/dev/ttyUSB0` が開けない | `ls -l /dev/ttyUSB*` でポート名を確認する。別のモニターが使っていないか |
+| `/dev/ttyUSB0` が開けない | `ls -l /dev/serial/by-id` でポート名を確認する。別のモニターが使っていないか |
 | 書き込みが `Connecting...` で止まる | BOOTボタンを押しながら書き込む |
+| ソースの取得で `already exists` と出て、`mros2-esp32` の中身が空 | 先に `idf.sh` を実行している。空のフォルダだと確かめてから `sudo rm -r` で消し、取得し直す |
 | `No module named 'jinja2'` | 3-2のイメージ `mros2-idf:v5.5.7` を使っているか |
 | `w5500.mac` の `reset timeout` や `version mismatched` で再起動を繰り返す | W5500とSPIで通信できていない。3.3 V、GNDの共通化、SCLK・MOSI・MISO・SCNnの導通を確認する |
-| 設定を変えても反映されない | `~/mros2-esp32-jazzy/idf.sh idf.py fullclean` のあと、`set-target` からやり直す |
-| Wi-Fiにつながらない | 2.4 GHz専用のSSIDか。`wifi_secrets.h` の値は正しいか |
-| `Ethernet Link Up` が出ない | 配線、3.3 V電源、LANケーブル、RSTのGPIO9 |
+| 設定を変えても反映されない | `sdkconfig.defaults` は、`sdkconfig` があると反映されない。`set-target` からやり直す。`-B build_m5stack` で作った場合は、`build_m5stack` と `sdkconfig.m5stack` を消してからビルドする |
+| Wi-Fiにつながらず、`reason=15` を繰り返す | パスワードが違う可能性が高い。`wifi_secrets.h` を直し、ビルドからやり直す |
+| Wi-Fiにつながらない（その他） | 2.4 GHzのSSIDか。値を `wifi_secrets.example.h` に書いていないか |
+| `Ethernet Link Up` が出ない | LANケーブルが両端とも挿さり、LEDが光っているか。モジュールの電源 |
 | `ping` は通るが `matched` が出ない | `embeddedRTPS` が `451763e` か。5-1の環境変数、`ufw`、ルーターのマルチキャスト制限 |
-| Jetsonが複数のLANにつながっている | ESP32と同じLANだけを残し、ほかのネットワークを一時的に切る |
+| Jetsonが複数のLANにつながっていて、`matched` が出ない | ESP32と同じLANだけを残し、ほかを一時的に切る（12月28日は2つのLANにつないだままで通信できた） |
 
-Jetsonでトピックが見えるかは、次のコマンドで直接確認できます。
+Jetsonでトピックが見えるかは、5-1の設定のあと、次のコマンドで直接確認できます。`/to_linux` と `/to_stm` が出れば見えています。
 
 ```bash
-ros2 topic list --no-daemon
+ros2 topic list --no-daemon --spin-time 5
 ros2 topic echo /to_linux std_msgs/msg/String --qos-reliability best_effort
 ```
