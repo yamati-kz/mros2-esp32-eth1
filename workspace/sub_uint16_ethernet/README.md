@@ -14,7 +14,7 @@
      - [4.2.2 Copy and Rename](#422-copy-and-rename)
      - [4.2.3 Addition of header files](#423-addition-of-header-files)
      - [4.2.4 Modifications to existing files](#424-modifications-to-existing-files)
-     - [4.2.5 Kconfig.projbuild](#425-kconfigprojbuild)
+     - [4.2.5 Kconfig](#425-kconfig)
 5. [Connecting the Hardware](#5-connecting-the-hardware)
    - [5.1 Connect the Ethernet module to the ESP32 board according to the specifications](#51-connect-the-ethernet-module-to-the-esp32-board-according-to-the-specifications)
      - [5.1.1 ESP32-S3-DevKitC-1 Pin Layout](#511-esp32-s3-devkitc-1-pin-layout)
@@ -29,7 +29,7 @@
      - [6.4.1 After flashing, monitor the device logs](#641-after-flashing-monitor-the-device-logs)
      - [6.4.2 Topic communication with mros2-host-examples](#642-topic-communication-with-mros2-host-examples)
 7. [Testing Ethernet in another Workspace](#7-testing-ethernet-in-another-workspace)
-   - [7.1 Copy Kconfig.projbuild](#71-copy-kconfigprojbuild)
+   - [7.1 No files to copy](#71-no-files-to-copy)
    - [7.2 Configuration and Build](#72-configuration-and-build)
    - [7.3 Example of the results after building and running in another workspace](#73-example-of-the-results-after-building-and-running-in-another-workspace)
 8. [Troubleshooting](#8-troubleshooting)
@@ -44,7 +44,7 @@ The use of WiFi is standard in mros2-esp32, but here we will introduce an exampl
 ## 2. Overview
 - We will use the example code for Ethernet provided by espressif/esp-idf on GitHub.
 - For the Ethernet connection, an SPI-connected Ethernet module will be used as the required hardware.
-- We have prepared a new Kconfig.projbuild for Ethernet. It allows configuration for switching between WiFi and Ethernet, as well as setting up the SPI interface.
+- We have prepared a Kconfig for Ethernet in the mros2-esp32 component. It allows configuration for switching between WiFi and Ethernet, as well as setting up the SPI interface.
 - We will proceed with the verification using workspace/sub_utint16_ethernet.
 ### 2.1 Hardware
 - ESP32 development board : [ESP32-S3-DevKitC-1](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/hw-reference/esp32s3/user-guide-devkitc-1.html)
@@ -75,6 +75,11 @@ The use of WiFi is standard in mros2-esp32, but here we will introduce an exampl
 $ tree ~/mros2-esp32
 ~/mros2-esp32
 ├── CMakeLists.txt
+├── Kconfig
+├── components
+│   └── mros2-esp32
+│       ├── CMakeLists.txt
+│       └── Kconfig
 ├── platform
 │   ├── ethernet
 │   │   ├── example_ethernet
@@ -89,7 +94,6 @@ $ tree ~/mros2-esp32
         ├── CMakeLists.txt
         ├── main
         │   ├── CMakeLists.txt
-        │   ├── Kconfig.projbuild
         │   └── sub_uint16_ethernet.cpp
         └── README.md
 ```
@@ -105,37 +109,11 @@ $ tree ~/mros2-esp32
   Switching between Wi-Fi and Ethernet, and calling functions related to Ethernet example.
 - mros2-esp32/CMakeLists.txt
   Additional files and modifications related to Ethernet and SPI.
-#### 4.2.5 Kconfig.projbuild
-- By loading Kconfig.projbuild during idf.py menuconfig, settings related to Ethernet can be configured.
-- Combine two files, [examples/ethernet/basic/main/Kconfig.projbuild]() and [examples/ethernet/basic/components/ethernet_init/Kconfig.projbuild](https://github.com/espressif/esp-idf/blob/master/examples/ethernet/basic/components/ethernet_init/Kconfig.projbuild)
-- Prepare the mros2esp32-network-select.txt in advance.
-```
-# mros2esp32-network-select.txt
-menu "mros2-esp32 network interface"
-    choice
-        prompt "mros2-esp32 network interface"
-	    default MROS2_ESP32_NETIF_WIFI
-            config MROS2_ESP32_NETIF_WIFI
-                bool "WiFi"
-            config MROS2_ESP32_NETIF_ETHERNET
-                bool "Example-Ethernet"
-	endchoice
-endmenu
-```
-- It is generated using the following method.
-```
-#!/bin/bash
-cat ./mros2esp32-network-select.txt \
-    ~/esp/esp-idf/examples/ethernet/basic/components/ethernet_init/Kconfig.projbuild \
-    ~/esp/esp-idf/examples/ethernet/basic/main/Kconfig.projbuild \
-    > ./Kconfig.projbuild
-if [ $? -eq 0 ]; then
-    echo "Kconfig.projbuild has been generated. Merging the files."
-else
-fi
-```
-
-- For example, copy it into 'workspace/sub_utint16_ethernet/main' and use it.
+#### 4.2.5 Kconfig
+- `Kconfig` in the mros2-esp32 component adds the Ethernet settings to idf.py menuconfig, under "Component config" -> "mros2-esp32". Every workspace can use them without copying any files.
+- WiFi is the default. The Ethernet settings appear only after "Example-Ethernet" is selected.
+- It is based on two files of ESP-IDF, [examples/ethernet/basic/main/Kconfig.projbuild](https://github.com/espressif/esp-idf/blob/master/examples/ethernet/basic/main/Kconfig.projbuild) and [examples/ethernet/basic/components/ethernet_init/Kconfig.projbuild](https://github.com/espressif/esp-idf/blob/master/examples/ethernet/basic/components/ethernet_init/Kconfig.projbuild).
+- "Time to wait for a link and a DHCP address (ms)" limits the wait at startup. If no IP address is obtained within this time (180 seconds by default), mros2 does not start.
 
 ## 5. Connecting the Hardware
 ### 5.1 Connect the Ethernet module to the ESP32 board according to the specifications.
@@ -235,6 +213,7 @@ $ idf.py fullclean
 $ idf.py set-target esp32s3
 $ idf.py menuconfig
 ```
+- Open "Component config" -> "mros2-esp32". The figures in this chapter were taken when these settings were at the top level of the menu, so the menu path and some items differ slightly.
 - Select the "mros2-esp32 network interface" and press the Enter key. This is to switch to Ethernet. In Fig. 6.1.1.
 
 ||
@@ -300,12 +279,7 @@ $ idf.py menuconfig
 |![image](https://github.com/user-attachments/assets/c61ea3da-7a16-415e-bda4-f77dd20ddee2)|
 | Fig 6.2.5 Assign  GPIO number to "PHY Reset GPIO number of SPI Ethernet Module |
 
-- In this manual, do not modify 'Example Configuration'. The original description in Kconfig.projbuild has not been modified.
-
-||
-|:---:|
-|![image](https://github.com/user-attachments/assets/8b67b222-b7cf-4730-be49-c59a1252594f)|
-|Fig 6.2.6 Not change 'Example Configuration' |
+- In this manual, do not modify "Stop and deinit Ethernet after elapsing number of secs".
 
 - Save the settings. Press 'q' to open a confirmation window for saving the settings, then press 'y' to save. In Fig. 6.2.6.
 
@@ -384,14 +358,12 @@ $ ros2 run mros2_pub_uint16 pub_node
 
 ## 7. Testing Ethernet in another Workspace
 - Example workspace/echoback_string
-### 7.1 Copy Kconfig.projbuild
-```
-$ cd ~/mros2-esp32/workspace
-$ cp ./sub_uint16_ethernet/main/Kconfig.projbuild ./echoback_string/main
-```
+### 7.1 No files to copy
+- The settings are in the mros2-esp32 component, so they are available in every workspace.
+
 ### 7.2 Configuration and Build
 ```
-$ cd echoback_string
+$ cd ~/mros2-esp32/workspace/echoback_string
 $ . $HOME/esp/esp-idf/export.sh
 $ rm -rf build
 $ idf.py fullclean
@@ -450,19 +422,19 @@ $ grep "MROS2_ESP32_NETIF" sdkconfig
 |![image](https://github.com/user-attachments/assets/7fab56f1-eb88-4b72-a35f-0464143ba093)|
 |Fig 9.2.1. The flow up to set-target.|
 
-- 2nd step, Verify that the items displayed in idf.py menuconfig are the same as before, and ensure that there are no Ethernet-related settings. In, Fig 9.2.2.
+- 2nd step, Verify in idf.py menuconfig that "Component config" -> "mros2-esp32" -> "mros2-esp32 network interface" is "WiFi", which is the default. Fig 9.2.2 was taken before this menu was added to the component.
 
 ||
 |:--:|
 |![image](https://github.com/user-attachments/assets/1e15313e-cea9-4e18-a8c6-1916dc3b76a8)|
 |Fig 9.2.2. As usual idf.py menuconfig|
 
-- Verify that MROS2_ESP32_NETIF for switching between Wi-Fi and Ethernet is not present in the sdkconfig.
-
-||
-|:---:|
-|![image](https://github.com/user-attachments/assets/9f25f287-6b7b-450c-91c5-9109a33b582e)|
-|Fig 9.2.3 There is no setting to switch between Wi-Fi and Ethernet.|
+- Verify that Wi-Fi is selected in the sdkconfig.
+```
+$ grep "MROS2_ESP32_NETIF" sdkconfig
+CONFIG_MROS2_ESP32_NETIF_WIFI=y
+# CONFIG_MROS2_ESP32_NETIF_ETHERNET is not set
+```
 
 - Check the logs.
 
@@ -477,7 +449,7 @@ $ source /opt/ros/humble/setup.bash
 $ source install/local_setup.bash
 $ ros2 run  ros2 run mros2_echoback_string sub_node
 ```
-- Even without the Kconfig.projbuild, the logs are as usual.
+- With the default settings, the logs are as usual.
 
 ||
 |:---:|

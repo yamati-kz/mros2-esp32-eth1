@@ -12,6 +12,11 @@
    software is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
    CONDITIONS OF ANY KIND, either express or implied.
 */
+#include "sdkconfig.h"
+
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
+
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -21,14 +26,19 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "example_ethernet_components.h"
-#include "sdkconfig.h"
 #include "example_ethernet.h"
 
 static EventGroupHandle_t s_ethernet_event_group;
 static const char *TAG = "eth_example";
 
+/* Set once the first IP is obtained; RTPS keeps using that address. */
+static bool s_got_ip_once = false;
+/* Set by init_ethernet() when the initial connection times out. A late
+ * GOT_IP event must not turn that failure into a success. */
+static volatile bool s_startup_failed = false;
+
 /* keep IP address obtained in event_handler */
-static uint32_t mros2_ip_addr_eth;
+static volatile uint32_t mros2_ip_addr_eth;
 
 /** Event handler for Ethernet events */
 static void eth_event_handler(void *arg, esp_event_base_t event_base,
@@ -46,15 +56,15 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
                  mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
         break;
     case ETHERNET_EVENT_DISCONNECTED:
-        ESP_LOGI(TAG, "Ethernet Link Down");
-        xEventGroupSetBits(s_ethernet_event_group, ETHERNET_FAIL_BIT);        
+        /* The driver restarts by itself when the link comes back. At startup,
+         * init_ethernet() keeps waiting until its timeout. */
+        ESP_LOGW(TAG, "Ethernet Link Down");
         break;
     case ETHERNET_EVENT_START:
         ESP_LOGI(TAG, "Ethernet Started");
         break;
     case ETHERNET_EVENT_STOP:
         ESP_LOGI(TAG, "Ethernet Stopped");
-        xEventGroupSetBits(s_ethernet_event_group, ETHERNET_FAIL_BIT);
         break;
     default:
         break;
@@ -74,9 +84,22 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base,
     ESP_LOGI(TAG, "ETHMASK:" IPSTR, IP2STR(&ip_info->netmask));
     ESP_LOGI(TAG, "ETHGW:" IPSTR, IP2STR(&ip_info->gw));
     ESP_LOGI(TAG, "~~~~~~~~~~~");
-    
-    xEventGroupSetBits(s_ethernet_event_group, ETHERNET_CONNECTED_BIT);
+
+    if (s_startup_failed) {
+        return;
+    }
+    if (s_got_ip_once) {
+        /* RTPS copies the address once at startup and builds its locators
+         * from it. A different address needs a restart of the node. */
+        if (ip_info->ip.addr != mros2_ip_addr_eth) {
+            ESP_LOGW(TAG, "IP address changed; RTPS still uses the old one, restart the node");
+        }
+        return;
+    }
+    /* Store the address before ETHERNET_CONNECTED_BIT wakes the waiting task. */
     mros2_ip_addr_eth = ip_info->ip.addr;
+    s_got_ip_once = true;
+    xEventGroupSetBits(s_ethernet_event_group, ETHERNET_CONNECTED_BIT);
 }
 
 void init_ethernet(void)
@@ -124,7 +147,7 @@ void init_ethernet(void)
             esp_netif_config.if_desc = if_desc_str;
             esp_netif_config.route_prio -= i*5;
             eth_netifs[i] = esp_netif_new(&cfg_spi);
-            eth_netif_glues[i] = esp_eth_new_netif_glue(eth_handles[0]);
+            eth_netif_glues[i] = esp_eth_new_netif_glue(eth_handles[i]);
             // Attach Ethernet driver to TCP/IP stack
             ESP_ERROR_CHECK(esp_netif_attach(eth_netifs[i], eth_netif_glues[i]));
         }
@@ -138,13 +161,27 @@ void init_ethernet(void)
     for (int i = 0; i < eth_port_cnt; i++) {
         ESP_ERROR_CHECK(esp_eth_start(eth_handles[i]));
     }
-    /* Waiting until either the connection is established (WIFI_CONNECTED_BIT) or connection failed for the maximum
-     * number of re-tries (WIFI_FAIL_BIT). The bits are set by event_handler() (see above) */
+
+    /* Wait until an IP address is obtained or the startup timeout expires.
+     * The timeout covers both the link and the DHCP wait. */
+    ESP_LOGI(TAG, "initial connect timeout: %d ms",
+             CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS);
     EventBits_t bits = xEventGroupWaitBits(s_ethernet_event_group,
-                                   ETHERNET_CONNECTED_BIT | ETHERNET_FAIL_BIT,
+                                   ETHERNET_CONNECTED_BIT,
                                    pdFALSE,
                                    pdFALSE,
-                                   portMAX_DELAY);
+                                   pdMS_TO_TICKS(CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS));
+    if (!(bits & ETHERNET_CONNECTED_BIT)) {
+        /* Fail closed: report no address so mros2_platform_network_connect()
+         * fails, and stop Ethernet so a late connection cannot be used. */
+        s_startup_failed = true;
+        for (int i = 0; i < eth_port_cnt; i++) {
+            esp_eth_stop(eth_handles[i]);
+        }
+        ESP_LOGE(TAG, "no IP address within %d ms",
+                 CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS);
+        return;
+    }
 
 #ifdef CONFIG_EXAMPLE_ETH_DEINIT_AFTER_S
 #if CONFIG_EXAMPLE_ETH_DEINIT_AFTER_S >= 0
@@ -168,5 +205,7 @@ void init_ethernet(void)
 
 uint32_t get_mros2_ip_addr_eth(void)
 {
-    return mros2_ip_addr_eth;
+    return s_startup_failed ? 0 : mros2_ip_addr_eth;
 }
+
+#endif /* CONFIG_MROS2_ESP32_NETIF_ETHERNET */

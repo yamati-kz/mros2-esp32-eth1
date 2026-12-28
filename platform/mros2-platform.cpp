@@ -22,11 +22,10 @@
 #include "mros2-platform.h"
 
 #include "cmsis_os.h"
-#ifdef CONFIG_MROS2_ESP32_NETIF_WIFI
-#include "wifi.h"
-#elif CONFIG_MROS2_ESP32_NETIF_ETHERNET
+#include "sdkconfig.h"
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
 #include "example_ethernet.h"
-#else /* Not use Kconfig.projbuild */
+#else
 #include "wifi.h"
 #endif
 
@@ -35,21 +34,17 @@
  */
 extern "C" esp_err_t mros2_platform_network_connect(void)
 {
-#ifdef CONFIG_MROS2_ESP32_NETIF_WIFI
-  init_wifi();
-#elif CONFIG_MROS2_ESP32_NETIF_ETHERNET
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
   init_ethernet();
-#else /* Not use Kconfig.projbuild */
+#else
   init_wifi();
 #endif
   osKernelStart();
 
   /* get mros2 IP address and set it to RTPS */
-#ifdef CONFIG_MROS2_ESP32_NETIF_WIFI
-  uint32_t ipaddr = get_mros2_ip_addr();
-#elif CONFIG_MROS2_ESP32_NETIF_ETHERNET
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
   uint32_t ipaddr = get_mros2_ip_addr_eth();
-#else /* Not use Kconfig.projbuild */
+#else
   uint32_t ipaddr = get_mros2_ip_addr();
 #endif
   return mros2_setIPAddrRTPS(ipaddr);

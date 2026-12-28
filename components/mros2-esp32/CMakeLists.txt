@@ -24,6 +24,8 @@ set(SRCS
         "${MROS2_QOS_ROOT}/cmsis-esp32/cmsis-esp.c"
         "${MROS2_QOS_ROOT}/platform/wifi/wifi.c"
         "${MROS2_QOS_ROOT}/platform/mros2-platform.cpp"
+        "${MROS2_QOS_ROOT}/platform/ethernet/example_ethernet/example_ethernet.c"
+        "${MROS2_QOS_ROOT}/platform/ethernet/example_ethernet_components/example_ethernet_components.c"
         )
 
 set(INCS
@@ -36,6 +38,8 @@ set(INCS
         "${MROS2_QOS_ROOT}/cmsis-esp32/include"
         "${MROS2_QOS_ROOT}/platform"
         "${MROS2_QOS_ROOT}/platform/wifi"
+        "${MROS2_QOS_ROOT}/platform/ethernet/example_ethernet"
+        "${MROS2_QOS_ROOT}/platform/ethernet/example_ethernet_components"
         "${CMAKE_SOURCE_DIR}/main"
         )
 
@@ -51,7 +55,8 @@ endif()
 idf_component_register(
         SRCS ${SRCS}
         INCLUDE_DIRS ${INCS}
-        REQUIRES nvs_flash esp_wifi)
+        REQUIRES nvs_flash esp_wifi
+        PRIV_REQUIRES esp_eth esp_driver_gpio)
 
 # Projects that do not set these use the defaults in platform/rtps/config.h.
 if(DEFINED MROS2_RTPS_HISTORY_CAPACITY)
