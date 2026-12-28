@@ -29,6 +29,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | M5Stack Basic ＋ LAN Module 13.2（Ethernet） | 合格 |
 | ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
 | M5Stack CoreP4X（Ethernet） | 合格（6-7の変更が必要。変更はまだ本体のコードに入っていない） |
+| ESP32-P4-Function-EV-Board v1.5.2（Ethernet） | 合格（6-9。6-8の修正を加える） |
 | M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
 
 ## 2. 構成と準備するもの
@@ -255,6 +256,7 @@ ros2 run mros2_echoreply_string echoreply_node
 - **M5Stack Basic ＋ LAN Module 13.2**：6-2 → 6-4
 - **ESP32-S3-DevKitC-1 ＋ WIZ850io**：6-1 → 6-2 → 6-3
 - **M5Stack CoreP4X**：6-2 → 6-7
+- **ESP32-P4-Function-EV-Board**：6-2 → 6-9
 
 ### 6-1. ESP32-S3とWIZ850ioを配線する
 
@@ -444,10 +446,11 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_corep4x \
 
 mros2は、ESP-IDFの通信処理とは別のロックを使っています。そのため、2つのタスクが同時に送信することがあります。iory氏の[PR 38](https://github.com/mROS-base/mros2-esp32/pull/38)（12月28日時点で未マージ）が、これを同じロックに直しています。
 
-CoreP4XとM5Stack Basicで、修正の有無を比べました。送信間隔を10 msに縮め、2台から同時にpingを送った結果です。
+3種類のボードで、修正の有無を比べました。送信間隔を10 msに縮め、2台から同時にpingを送った結果です。
 
 | ボード | 修正なし | 修正あり |
 | --- | --- | --- |
+| ESP32-P4-Function-EV-Board（内蔵Ethernet） | 2回とも途中で通信が停止（1件目と281件目） | 2回とも抜けなし（計10,877件） |
 | CoreP4X（内蔵Ethernet） | 2回とも途中で通信が停止 | 2回とも抜けなし（計10,877件） |
 | M5Stack Basic ＋ LAN Module 13.2 | 3回で8,362件中134件が抜け（1.6%） | 5回とも抜けなし（計12,982件） |
 
@@ -455,6 +458,51 @@ CoreP4XとM5Stack Basicで、修正の有無を比べました。送信間隔を
 - M5Stack Basic ＋ LAN Module 13.2は、毎秒1件の5分間テストなら、修正なしでも抜けはありませんでした。
 - 修正ありのM5Stackでは、同じ時間に送れる件数が約5%減りました。また5回中1回、pingの応答が最大約1秒遅れました（原因は不明）。
 - PR 38とこのブランチは、どちらもルートに `Kconfig` を追加します。PR 38をそのままマージすると衝突します。
+
+### 6-9. ESP32-P4-Function-EV-Boardを使う場合
+
+ESP32-P4に内蔵のEthernetとIP101を使います。Ethernetのピンは既定値のままで動き、CoreP4Xのような電源の処理も要りません。基板v1.5.2、チップv1.3で確認しました。
+
+1. LANケーブルをRJ45につなぎます。
+2. Type-Cの3つのポートのうち、**USB Serial/JTAG** とLenovoをつなぎます。
+3. 電源スイッチをONにします。Lenovoから見えない場合は、BOOTを押したままResetを押して離すと、書き込みモードになります。
+
+チップの版を調べ、今のプログラムを保存します。ポートは `ls -l /dev/serial/by-id` で確かめます。
+
+```bash
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyACM0 chip_id
+```
+
+```bash
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyACM0 read_flash 0 0x1000000 /work/p4ev_factory_16MB.bin
+```
+
+6-2のあと、6-8の修正だけをパッチから取り出して当て、ビルドして書き込みます。6-7のパッチを全部当てているときは、先に6-7の方法で戻します。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32
+git apply --include=cmsis-esp32/lwip.c docs/corep4x/corep4x.patch
+cd workspace/echoback_string
+cat > sdkconfig.defaults.p4ev <<'EOF'
+CONFIG_LWIP_IPV6=n
+CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
+CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=y
+CONFIG_EXAMPLE_ETH_PHY_IP101=y
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+EOF
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_p4ev \
+  -DIDF_TARGET=esp32p4 -DSDKCONFIG=sdkconfig.p4ev \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.p4ev \
+  build flash monitor
+```
+
+ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4を行います。
+
+- `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` は、3.0より前のチップ向けです。新しいチップの場合は6-6の「チップの版」を見て決めます。
+- 修正を戻すときは、`cd ~/mros2-esp32-jazzy/mros2-esp32` のあと `git apply -R --include=cmsis-esp32/lwip.c docs/corep4x/corep4x.patch` を実行します。
+- ピンは[v1.5.2の回路図](https://dl.espressif.com/dl/schematics/esp32-p4-function-ev-board-schematics_v1.52.pdf)で確認しました。基板v1.4では確認していません。ポートとボタンの位置は[公式ガイド](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/user_guide.html)にあります。
 
 ## 7. 結果を記録する
 
@@ -473,6 +521,8 @@ CoreP4XとM5Stack Basicで、修正の有無を比べました。送信間隔を
 6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスが取れる前に時間切れになり、起動を中止することも確認しました。その後に `wifi.c` をビルドから除いた版（`8aeb2e7`）でも、5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。修正後のWi-Fi版（`1abea26`、コードは `8aeb2e7` と同じ）も、ESP32-S3で5分間のテストに合格しました（往復315件、314秒、抜け・エラー・再起動なし）。M5Stack Basic（無印のESP32）のWi-Fi版も、同じコードで合格しました（往復314件、313秒、抜け・エラー・再起動なし）。
 
 M5Stack CoreP4X（ESP32-P4 v3.2）は、6-7の変更を入れて5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。このテストの時点では、電源の処理は出力方式の変更とPHYのリセット解除を含まない版でした。それらを加えた最終版では、電源を約9秒切ってからの起動と、短時間の双方向通信を確認しました。
+
+ESP32-P4-Function-EV-Board（基板v1.5.2、チップv1.3）は、6-9の手順の構成で5分間のテストに合格しました（往復316件、抜け・エラー・再起動・リンク切れなし）。修正なしの版は、高負荷のテストだけを行いました（6-8）。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
