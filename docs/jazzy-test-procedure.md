@@ -2,7 +2,7 @@
 
 作成日：2026年12月28日
 
-このブランチ `ethernet-spi-jazzy` は `ethernet-spi` から分岐した作業用ブランチです。`ethernet-spi` は変更せずに残します。
+このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んだ作業用ブランチです。`ethernet-spi` は変更せずに残します。mros2 PR 67は含まないので、手順4-1で適用します。
 
 ## 1. 目的と進め方
 
@@ -13,14 +13,14 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | テスト | 通信 | 使うコード | 合格の条件 |
 | --- | --- | --- | --- |
 | 1 | Wi-Fi | 最新の `main` ＋ [mros2 PR 67](https://github.com/mROS-base/mros2/pull/67) | ESP32とJetsonの両方で受信ログが出る |
-| 2 | Ethernet（W5500） | テスト1 ＋ [mros2-esp32-eth1 の ethernet-spi-jazzy](https://github.com/yamati-kz/mros2-esp32-eth1/tree/ethernet-spi-jazzy) | 同上 |
+| 2 | Ethernet（W5500） | テスト1 ＋ [mros2-esp32-eth1 の ethernet-jazzy](https://github.com/yamati-kz/mros2-esp32-eth1/tree/ethernet-jazzy) | 同上 |
 
 注意点は2つあります。
 
 - **Jazzyにはmros2 PR 67が必要です。** 12月28日時点で未マージです。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
 - **PR 27のブランチは、そのままではEthernetのテストに使えません。** ルートの `CMakeLists.txt` にEthernetのソースが登録されていないためです。登録済みの `ethernet-spi` から分岐した、このブランチを使います。
 
-この手順のうちGit操作（取得、PR 67の適用、`ethernet-spi` のマージ）は、12月28日に新しいクローンで実行し、コンフリクトなしを確認しました。Dockerでのビルド、書き込み、通信は未確認です。
+この手順のうちGit操作（取得、PR 67の適用、`ethernet-jazzy` のマージ）は、12月28日に新しいクローンで実行し、コンフリクトなしを確認しました。Dockerでのビルド、書き込み、通信は未確認です。
 
 ## 2. 構成と準備するもの
 
@@ -240,7 +240,7 @@ GNDは共通にします。WIZ850ioの消費電流は実測130 mAなので、3.3
 ```bash
 cd ~/mros2-jazzy/mros2-esp32
 git switch -c jazzy-eth-test
-git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-spi-jazzy
+git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-jazzy
 git merge --no-edit FETCH_HEAD
 cp workspace/sub_uint16_ethernet/main/Kconfig.projbuild workspace/echoback_string/main/
 ```
