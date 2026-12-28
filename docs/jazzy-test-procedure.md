@@ -247,7 +247,6 @@ cd ~/mros2-esp32-jazzy/mros2-esp32
 git switch -c jazzy-eth-test
 git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-jazzy
 git merge --no-edit FETCH_HEAD
-cp workspace/sub_uint16_ethernet/main/Kconfig.projbuild workspace/echoback_string/main/
 ```
 
 ### 6-3. Ethernet用に設定し、ビルドして書き込む（Lenovo）
@@ -299,14 +298,14 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 
 起動時に `gpio_pullup_en: GPIO number error` が出ますが、GPIO35に内蔵プルアップがないためで、動作に影響はありません。
 
-### 6-5. PRを出す前に直したい箇所
+### 6-5. 起動処理と設定の修正点
 
-どちらも `example_ethernet.c` を読んで見つけた点で、実機で起きたわけではありません。
+2026-12-28に、次の点を直しました。
 
-- `got_ip_event_handler()` は、IPアドレスを保存する前に接続完了を通知しています。まれに `IP address has not been obtained!` で起動に失敗する可能性があります。`main` のWi-Fi側では、保存を先にする形に修正済みです。
-- DHCPの待ち時間に上限がなく、アドレスが取れないと起動が止まったままになります。Wi-Fi側の上限は180秒です。
-
-`Kconfig` は、12月27日のPR上のやり取りのとおり、各アプリへのコピーをやめてコンポーネント側に置く方針です。6-2の `cp` は、今回のテスト用の一時的な操作です。
+- IPアドレスを保存してから、接続完了を通知します。以前は順番が逆で、まれに起動に失敗する可能性がありました。
+- リンクとDHCPの待ち時間に、Wi-Fi側と同じ180秒の上限を付けました。時間内にアドレスが取れなければ、`no IP address within ... ms` を出して起動を中止します。上限は `CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS` で変えられます。
+- 起動中にリンクが切れても失敗とせず、上限まで待ちます。
+- Ethernetの設定項目を、`sub_uint16_ethernet/main` からコンポーネントの `Kconfig` へ移しました。どのアプリでも、ファイルをコピーせずに `sdkconfig` だけで切り替えられます。`menuconfig` では「Component config」→「mros2-esp32」にあります。
 
 ## 7. 結果を記録する
 
@@ -321,6 +320,8 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 テスト1の構成は、mros2-esp32 `main`（`d719064`）+ mros2 PR 67（`bf06bd3`、embeddedRTPS `451763e`）、ESP-IDF v5.5.7、Jetson OrinのROS 2 Jazzy（`rmw_fastrtps_cpp`）、mros2-host-examples `60ca15b` です。件数は、返信ノードが動いている間に往復した番号2〜315を数えたものです。ESP32が起動直後に送った0番と1番は、相手を見つける前だったため届いていません。
 
 テスト2の構成は、`ethernet-jazzy`（`909ced0`）を取り込んだ以外、テスト1と同じです。数えた番号は2〜314で、0番と1番が届いていない理由もテスト1と同じです。
+
+6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスを待たずに起動を中止することも確認しました。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
