@@ -64,13 +64,13 @@ docker run --rm hello-world
 mros2のビルドにはJinja2が必要なので、公式イメージに追加します。
 
 ```bash
-mkdir -p ~/mros2-jazzy/docker
-cat > ~/mros2-jazzy/docker/Dockerfile <<'EOF'
+mkdir -p ~/mros2-esp32-jazzy/docker
+cat > ~/mros2-esp32-jazzy/docker/Dockerfile <<'EOF'
 FROM espressif/idf:v5.5.7
 SHELL ["/bin/bash", "-c"]
 RUN . "$IDF_PATH/export.sh" && python3 -m pip install --no-cache-dir Jinja2
 EOF
-docker build -t mros2-idf:v5.5.7 ~/mros2-jazzy/docker
+docker build -t mros2-idf:v5.5.7 ~/mros2-esp32-jazzy/docker
 ```
 
 ### 3-3. 起動スクリプトを作る
@@ -78,7 +78,7 @@ docker build -t mros2-idf:v5.5.7 ~/mros2-jazzy/docker
 コンテナ内でも自分のユーザーIDで動かし、USBシリアルを渡します。
 
 ```bash
-cat > ~/mros2-jazzy/idf.sh <<'EOF'
+cat > ~/mros2-esp32-jazzy/idf.sh <<'EOF'
 #!/usr/bin/env bash
 set -e
 PORT="${PORT:-/dev/ttyUSB0}"
@@ -88,15 +88,15 @@ if [ -e "$PORT" ]; then
   DEV=(--device "$PORT" --group-add "$(stat -c %g "$PORT")" -e ESPPORT="$PORT")
 fi
 exec docker run --rm -it \
-  -v "$HOME/mros2-jazzy:/work" \
+  -v "$HOME/mros2-esp32-jazzy:/work" \
   -w "/work/mros2-esp32/workspace/$APP" \
   -u "$(id -u):$(id -g)" -e HOME=/tmp \
   "${DEV[@]}" mros2-idf:v5.5.7 "$@"
 EOF
-chmod +x ~/mros2-jazzy/idf.sh
+chmod +x ~/mros2-esp32-jazzy/idf.sh
 ```
 
-ポートが違うときは、`PORT=/dev/ttyUSB1 ~/mros2-jazzy/idf.sh ...` のように指定します。
+ポートが違うときは、`PORT=/dev/ttyUSB1 ~/mros2-esp32-jazzy/idf.sh ...` のように指定します。
 
 ## 4. テスト1（Wi-Fi）：ESP32に書き込む
 
@@ -105,7 +105,7 @@ chmod +x ~/mros2-jazzy/idf.sh
 フォルダ名 `mros2-esp32` はコンポーネント名として使われるので、変えないでください。
 
 ```bash
-cd ~/mros2-jazzy
+cd ~/mros2-esp32-jazzy
 git clone --recursive https://github.com/mROS-base/mros2-esp32.git
 cd mros2-esp32
 git switch -c jazzy-test
@@ -120,7 +120,7 @@ git -C mros2/embeddedRTPS rev-parse --short HEAD
 イメージとUSB接続の確認を兼ねて、チップの種類を調べます。
 
 ```bash
-~/mros2-jazzy/idf.sh esptool.py -p /dev/ttyUSB0 chip_id
+~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyUSB0 chip_id
 ```
 
 ### 4-2. Wi-Fiを設定する
@@ -128,7 +128,7 @@ git -C mros2/embeddedRTPS rev-parse --short HEAD
 `wifi_secrets.h` は `.gitignore` の対象なので、誤ってコミットする心配がありません。SSIDとパスワードは自分の値に書き換えます。
 
 ```bash
-cat > ~/mros2-jazzy/mros2-esp32/platform/wifi/wifi_secrets.h <<'EOF'
+cat > ~/mros2-esp32-jazzy/mros2-esp32/platform/wifi/wifi_secrets.h <<'EOF'
 #define ESP_WIFI_SSID "自分のSSID"
 #define ESP_WIFI_PASS "自分のパスワード"
 EOF
@@ -139,11 +139,11 @@ EOF
 mros2はIPv6を無効にする必要があります。先に `sdkconfig.defaults` に書いておくと、`menuconfig` の操作も2回目のビルドも要りません。
 
 ```bash
-cd ~/mros2-jazzy/mros2-esp32/workspace/echoback_string
+cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
 echo 'CONFIG_LWIP_IPV6=n' > sdkconfig.defaults
-~/mros2-jazzy/idf.sh idf.py set-target esp32s3
+~/mros2-esp32-jazzy/idf.sh idf.py set-target esp32s3
 grep CONFIG_LWIP_IPV6 sdkconfig
-~/mros2-jazzy/idf.sh idf.py build
+~/mros2-esp32-jazzy/idf.sh idf.py build
 ```
 
 - 4-1の結果が無印のESP32（M5Stack Basicなど）なら、`esp32s3` を `esp32` に変えます。
@@ -152,7 +152,7 @@ grep CONFIG_LWIP_IPV6 sdkconfig
 ### 4-4. 書き込んでログを見る
 
 ```bash
-~/mros2-jazzy/idf.sh idf.py flash monitor
+~/mros2-esp32-jazzy/idf.sh idf.py flash monitor
 ```
 
 次のログが出れば、ESP32側の準備は完了です。モニターは `Ctrl + ]` で終了しますが、第5章の確認が終わるまで開いたままにします。
@@ -238,7 +238,7 @@ GNDは共通にします。WIZ850ioの消費電流は実測130 mAなので、3.3
 ### 6-2. Ethernet実装を載せる（Lenovo）
 
 ```bash
-cd ~/mros2-jazzy/mros2-esp32
+cd ~/mros2-esp32-jazzy/mros2-esp32
 git switch -c jazzy-eth-test
 git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-jazzy
 git merge --no-edit FETCH_HEAD
@@ -248,7 +248,7 @@ cp workspace/sub_uint16_ethernet/main/Kconfig.projbuild workspace/echoback_strin
 ### 6-3. Ethernet用に設定し、ビルドして書き込む（Lenovo）
 
 ```bash
-cd ~/mros2-jazzy/mros2-esp32/workspace/echoback_string
+cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
 cat > sdkconfig.defaults <<'EOF'
 CONFIG_LWIP_IPV6=n
 CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
@@ -256,9 +256,9 @@ CONFIG_EXAMPLE_USE_SPI_ETHERNET=y
 CONFIG_EXAMPLE_USE_W5500=y
 CONFIG_EXAMPLE_ETH_SPI_PHY_RST0_GPIO=9
 EOF
-~/mros2-jazzy/idf.sh idf.py set-target esp32s3
+~/mros2-esp32-jazzy/idf.sh idf.py set-target esp32s3
 grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
-~/mros2-jazzy/idf.sh idf.py build flash monitor
+~/mros2-esp32-jazzy/idf.sh idf.py build flash monitor
 ```
 
 - RST以外のピンは、ESP32-S3の既定値が上の配線と一致します。`grep` の結果でも確認します。
@@ -288,7 +288,7 @@ grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
 使ったコミットは、次のコマンドで控えます。
 
 ```bash
-cd ~/mros2-jazzy/mros2-esp32
+cd ~/mros2-esp32-jazzy/mros2-esp32
 git log --oneline -1
 git submodule status --recursive
 ```
@@ -303,7 +303,7 @@ PR 27には、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を
 | `/dev/ttyUSB0` が開けない | `ls -l /dev/ttyUSB*` でポート名を確認する。別のモニターが使っていないか |
 | 書き込みが `Connecting...` で止まる | BOOTボタンを押しながら書き込む |
 | `No module named 'jinja2'` | 3-2のイメージ `mros2-idf:v5.5.7` を使っているか |
-| 設定を変えても反映されない | `~/mros2-jazzy/idf.sh idf.py fullclean` のあと、`set-target` からやり直す |
+| 設定を変えても反映されない | `~/mros2-esp32-jazzy/idf.sh idf.py fullclean` のあと、`set-target` からやり直す |
 | Wi-Fiにつながらない | 2.4 GHz専用のSSIDか。`wifi_secrets.h` の値は正しいか |
 | `Ethernet Link Up` が出ない | 配線、3.3 V電源、LANケーブル、RSTのGPIO9 |
 | `ping` は通るが `matched` が出ない | `embeddedRTPS` が `451763e` か。5-1の環境変数、`ufw`、ルーターのマルチキャスト制限 |
