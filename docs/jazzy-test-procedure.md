@@ -235,7 +235,10 @@ ros2 run mros2_echoreply_string echoreply_node
 | GPIO4 | INTn | Interrupt |
 | GPIO9 | RSTn | PHY Reset |
 
-GNDは共通にします。WIZ850ioの消費電流は実測130 mAなので、3.3 V電源の容量に余裕を持たせます。
+WIZ850ioの消費電流は実測130 mAです。2025年1月の動作確認では、3.3 Vを三端子レギュレーターから供給しました。その場合は次の2点に注意します。
+
+- ESP32、WIZ850io、レギュレーターのGNDをすべてつなぎます。
+- レギュレーターの3.3 V出力と、ESP32の `3V3` ピンはつなぎません。
 
 ### 6-2. Ethernet実装を載せる（Lenovo）
 
@@ -264,11 +267,39 @@ grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
 ```
 
 - RST以外のピンは、ESP32-S3の既定値が上の配線と一致します。`grep` の結果でも確認します。
-- M5Stack Basic ＋ LAN Module 13.2では、`set-target` を `esp32` にし、`CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=n` を追加します。ピンは2025年1月の成功時の `menuconfig` の値を使います。
+- M5Stack Basic ＋ LAN Module 13.2を使う場合は、6-4の手順に置き換えます。
 
 ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4をもう一度行います。
 
-### 6-4. PRを出す前に直したい箇所
+### 6-4. M5Stack Basic ＋ LAN Module 13.2を使う場合（Lenovo）
+
+配線は不要です。モジュール側の切り替えを、CS = G5、RST = G0、INT = G35にします。6-2のあと、6-3の代わりに次を実行します。ポートは `ls -l /dev/serial/by-id` で確かめます。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
+cat > sdkconfig.defaults.m5stack <<'EOF'
+CONFIG_LWIP_IPV6=n
+CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
+CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=n
+CONFIG_EXAMPLE_USE_SPI_ETHERNET=y
+CONFIG_EXAMPLE_USE_W5500=y
+CONFIG_EXAMPLE_ETH_SPI_SCLK_GPIO=18
+CONFIG_EXAMPLE_ETH_SPI_MOSI_GPIO=23
+CONFIG_EXAMPLE_ETH_SPI_MISO_GPIO=19
+CONFIG_EXAMPLE_ETH_SPI_CLOCK_MHZ=6
+CONFIG_EXAMPLE_ETH_SPI_CS0_GPIO=5
+CONFIG_EXAMPLE_ETH_SPI_INT0_GPIO=35
+CONFIG_EXAMPLE_ETH_SPI_PHY_RST0_GPIO=0
+EOF
+PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
+  -DIDF_TARGET=esp32 -DSDKCONFIG=sdkconfig.m5stack \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.m5stack \
+  build flash monitor
+```
+
+起動時に `gpio_pullup_en: GPIO number error` が出ますが、GPIO35に内蔵プルアップがないためで、動作に影響はありません。
+
+### 6-5. PRを出す前に直したい箇所
 
 どちらも `example_ethernet.c` を読んで見つけた点で、実機で起きたわけではありません。
 
@@ -281,13 +312,17 @@ grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
 
 | 項目 | テスト1（Wi-Fi） | テスト2（Ethernet） |
 | --- | --- | --- |
-| 実施日 | 2026-12-28 |  |
-| ボード／モジュール | ESP32-S3（内蔵Wi-Fi） |  |
-| ESP32 → Jetson | 合格（314件、抜けなし） |  |
-| Jetson → ESP32 | 合格（314件、抜けなし） |  |
-| 5分間の連続動作 | 合格（313秒、エラー・再起動なし） |  |
+| 実施日 | 2026-12-28 | 2026-12-28 |
+| ボード／モジュール | ESP32-S3（内蔵Wi-Fi） | M5Stack Basic ＋ LAN Module 13.2（W5500） |
+| ESP32 → Jetson | 合格（314件、抜けなし） | 合格（313件、抜けなし） |
+| Jetson → ESP32 | 合格（314件、抜けなし） | 合格（313件、抜けなし） |
+| 5分間の連続動作 | 合格（313秒、エラー・再起動なし） | 合格（312秒、エラー・再起動・リンク切れなし） |
 
 テスト1の構成は、mros2-esp32 `main`（`d719064`）+ mros2 PR 67（`bf06bd3`、embeddedRTPS `451763e`）、ESP-IDF v5.5.7、Jetson OrinのROS 2 Jazzy（`rmw_fastrtps_cpp`）、mros2-host-examples `60ca15b` です。件数は、返信ノードが動いている間に往復した番号2〜315を数えたものです。ESP32が起動直後に送った0番と1番は、相手を見つける前だったため届いていません。
+
+テスト2の構成は、`ethernet-jazzy`（`909ced0`）を取り込んだ以外、テスト1と同じです。数えた番号は2〜314で、0番と1番が届いていない理由もテスト1と同じです。
+
+ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
 使ったコミットは、次のコマンドで控えます。
 
@@ -307,6 +342,7 @@ PR 27には、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を
 | `/dev/ttyUSB0` が開けない | `ls -l /dev/ttyUSB*` でポート名を確認する。別のモニターが使っていないか |
 | 書き込みが `Connecting...` で止まる | BOOTボタンを押しながら書き込む |
 | `No module named 'jinja2'` | 3-2のイメージ `mros2-idf:v5.5.7` を使っているか |
+| `w5500.mac` の `reset timeout` や `version mismatched` で再起動を繰り返す | W5500とSPIで通信できていない。3.3 V、GNDの共通化、SCLK・MOSI・MISO・SCNnの導通を確認する |
 | 設定を変えても反映されない | `~/mros2-esp32-jazzy/idf.sh idf.py fullclean` のあと、`set-target` からやり直す |
 | Wi-Fiにつながらない | 2.4 GHz専用のSSIDか。`wifi_secrets.h` の値は正しいか |
 | `Ethernet Link Up` が出ない | 配線、3.3 V電源、LANケーブル、RSTのGPIO9 |
