@@ -306,6 +306,7 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 - リンクとDHCPの待ち時間に、Wi-Fi側と同じ180秒の上限を付けました。時間内にアドレスが取れなければ、`no IP address within ... ms` を出して起動を中止します。上限は `CONFIG_MROS2_ESP32_ETH_INITIAL_CONNECT_TIMEOUT_MS` で変えられます。
 - 起動中にリンクが切れても失敗とせず、上限まで待ちます。
 - Ethernetの設定項目を、`sub_uint16_ethernet/main` からコンポーネントの `Kconfig` へ移しました。どのアプリでも、ファイルをコピーせずに `sdkconfig` だけで切り替えられます。`menuconfig` では「Component config」→「mros2-esp32」にあります。
+- Ethernetを選んだときは `wifi.c` をビルドから除きます。Wi-FiのないESP32-P4でもビルドできます（ビルドのみ確認。実機は未確認）。
 
 ## 7. 結果を記録する
 
