@@ -25,6 +25,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | 構成 | 状態 |
 | --- | --- |
 | ESP32-S3（Wi-Fi） | 合格 |
+| M5Stack Basic（Wi-Fi） | 合格 |
 | M5Stack Basic ＋ LAN Module 13.2（Ethernet） | 合格 |
 | ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
 | M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
@@ -341,6 +342,20 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack \
 
 ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4をもう一度行います。
 
+同じM5StackをWi-Fiで試すときは、LANケーブルを抜き、4-2のWi-Fi設定を済ませてから次を実行します。LAN Moduleは付けたままで構いません。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
+cat > sdkconfig.defaults.m5stack_wifi <<'EOF'
+CONFIG_LWIP_IPV6=n
+CONFIG_MROS2_ESP32_NETIF_WIFI=y
+EOF
+PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack_wifi \
+  -DIDF_TARGET=esp32 -DSDKCONFIG=sdkconfig.m5stack_wifi \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.m5stack_wifi \
+  build flash monitor
+```
+
 ### 6-5. 起動処理と設定の修正点
 
 2026-12-28に、次の点を直しました。
@@ -389,7 +404,7 @@ EOF
 
 テスト2の構成は、`ethernet-jazzy`（`909ced0`）を取り込んだ以外、テスト1と同じです。数えた番号は2〜314で、0番と1番が届いていない理由もテスト1と同じです。
 
-6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスが取れる前に時間切れになり、起動を中止することも確認しました。その後に `wifi.c` をビルドから除いた版（`8aeb2e7`）でも、5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。修正後のWi-Fi版（`1abea26`、コードは `8aeb2e7` と同じ）も、ESP32-S3で5分間のテストに合格しました（往復315件、314秒、抜け・エラー・再起動なし）。
+6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスが取れる前に時間切れになり、起動を中止することも確認しました。その後に `wifi.c` をビルドから除いた版（`8aeb2e7`）でも、5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。修正後のWi-Fi版（`1abea26`、コードは `8aeb2e7` と同じ）も、ESP32-S3で5分間のテストに合格しました（往復315件、314秒、抜け・エラー・再起動なし）。M5Stack Basic（無印のESP32）のWi-Fi版も、同じコードで合格しました（往復314件、313秒、抜け・エラー・再起動なし）。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
