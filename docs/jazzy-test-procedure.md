@@ -2,7 +2,7 @@
 
 作成日：2026年12月28日
 
-このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2 PR 67は含まないので、手順4-1で適用します。
+このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2 PR 67（マージ済み）の内容はまだ含まないので、手順4-1で適用します。
 
 ## 1. 目的と進め方
 
@@ -17,7 +17,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 
 注意点は2つあります。
 
-- **Jazzyにはmros2 PR 67が必要です。** 12月28日時点で未マージです。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
+- **Jazzyにはmros2 PR 67が必要です。** 12月28日にmros2の `main` へマージされましたが、mros2-esp32の `main` が参照するmros2にはまだ反映されていないので、手順4-1で適用します。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
 - **PR 27のブランチは、そのままではEthernetのテストに使えません。** ルートの `CMakeLists.txt` にEthernetのソースが登録されていないためです。登録済みの `ethernet-spi` から分岐した、このブランチを使います。
 
 2026年12月28日に、次のところまで実機で確認しました。詳しい結果は第7章にあります。
@@ -28,6 +28,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | M5Stack Basic（Wi-Fi） | 合格 |
 | M5Stack Basic ＋ LAN Module 13.2（Ethernet） | 合格 |
 | ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
+| M5Stack CoreP4X（Ethernet） | 合格（6-7の変更が必要。変更はまだ本体のコードに入っていない） |
 | M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
 
 ## 2. 構成と準備するもの
@@ -130,7 +131,7 @@ git -C mros2 submodule update --init --recursive
 git -C mros2/embeddedRTPS rev-parse --short HEAD
 ```
 
-最後の表示が `451763e` ならJazzy対応が入っています。PR 67が更新されると値は変わります。
+最後の表示が `451763e` ならJazzy対応が入っています。
 
 イメージとUSB接続の確認を兼ねて、チップの種類を調べます。
 
@@ -253,6 +254,7 @@ ros2 run mros2_echoreply_string echoreply_node
 
 - **M5Stack Basic ＋ LAN Module 13.2**：6-2 → 6-4
 - **ESP32-S3-DevKitC-1 ＋ WIZ850io**：6-1 → 6-2 → 6-3
+- **M5Stack CoreP4X**：6-2 → 6-7
 
 ### 6-1. ESP32-S3とWIZ850ioを配線する
 
@@ -387,8 +389,72 @@ EOF
 
 書き込む前に、次の2点を確認します。
 
-- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。
+- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。RMIIのピン（CLKなど）もESP-IDFの既定値と違う場合は、6-7のパッチで設定できます。
+- **通信のロック**：内蔵Ethernetでは、6-8の修正（PR 38）も入れます。
 - **チップの版**：`esptool.py chip_id` で調べます。ESP-IDF v5.5.7の既定はv3.1以降向けです。v1.xなど3.0より前なら `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` を、v3.0なら `CONFIG_ESP32P4_REV_MIN_300=y` を設定に足します。
+
+### 6-7. M5Stack CoreP4Xを使う場合
+
+ESP32-P4に内蔵のEthernetとIP101を使います。今の `ethernet-jazzy` のコードだけでは動かず、次の3つの変更が必要です。[docs/corep4x/corep4x.patch](corep4x/corep4x.patch) にまとめてあります。
+
+1. **RMIIのピンを設定できるようにする**：CoreP4Xは、CLK・TX_EN・TXD0のピンがESP-IDFの既定値と違います。
+2. **PHYの電源を入れる**：PHYの電源（L3B）は、IOエキスパンダー（M5IOE1）のPYG12で入れます。電源を入れ直した直後は出力がオープンドレインなので、プッシュプルに変えないと電源が入りません。その後、PHYのリセット（GPIO52）を解除してからEthernetを初期化します。
+3. **通信のロックを直す**：6-8のPR 38の修正です。
+
+出荷時のプログラムに戻せるように、書き込む前に全体を保存します。ポートは `ls -l /dev/serial/by-id` で確かめます。
+
+```bash
+PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyACM1 read_flash 0 0x1000000 /work/corep4x_factory_16MB.bin
+```
+
+6-2のあと、パッチを当ててビルドし、書き込みます。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32
+git apply docs/corep4x/corep4x.patch
+cd workspace/echoback_string
+cat > sdkconfig.defaults.corep4x <<'EOF'
+CONFIG_LWIP_IPV6=n
+CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
+CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=y
+CONFIG_EXAMPLE_ETH_PHY_IP101=y
+CONFIG_EXAMPLE_ETH_MDC_GPIO=31
+CONFIG_EXAMPLE_ETH_MDIO_GPIO=36
+CONFIG_EXAMPLE_ETH_PHY_RST_GPIO=52
+CONFIG_EXAMPLE_ETH_PHY_ADDR=1
+CONFIG_EXAMPLE_ETH_RMII_CLK_GPIO=32
+CONFIG_EXAMPLE_ETH_RMII_TX_EN_GPIO=33
+CONFIG_EXAMPLE_ETH_RMII_TXD0_GPIO=41
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+EOF
+PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_corep4x \
+  -DIDF_TARGET=esp32p4 -DSDKCONFIG=sdkconfig.corep4x \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.corep4x \
+  build flash monitor
+```
+
+ログに `L3B on: ESP_OK`、`Ethernet Link Up`、`ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4を行います。
+
+- パッチは `echoback_string` の起動時にCoreP4Xの電源処理を加えます。他のボードで同じアプリを使うときは、`cd ~/mros2-esp32-jazzy/mros2-esp32` のあと `git apply -R docs/corep4x/corep4x.patch` で戻します。
+- 画面には何も表示されません。
+- 電源ボタンは、短く1回押すと起動、2回押すと電源オフです。長押しすると緑のLEDが点滅して書き込みモードになり、プログラムは動きません。
+- ピンと電源の情報は、[CoreP4Xの公式ページ](https://docs.m5stack.com/en/core/CoreP4X)と[公式デモのソース](https://github.com/m5stack/M5CoreP4X-UserDemo)で確認しました。
+
+### 6-8. 通信のロックの問題（mros2-esp32 PR 38）
+
+mros2は、ESP-IDFの通信処理とは別のロックを使っています。そのため、2つのタスクが同時に送信することがあります。iory氏の[PR 38](https://github.com/mROS-base/mros2-esp32/pull/38)（12月28日時点で未マージ）が、これを同じロックに直しています。
+
+CoreP4XとM5Stack Basicで、修正の有無を比べました。送信間隔を10 msに縮め、2台から同時にpingを送った結果です。
+
+| ボード | 修正なし | 修正あり |
+| --- | --- | --- |
+| CoreP4X（内蔵Ethernet） | 2回とも途中で通信が停止 | 2回とも抜けなし（計10,877件） |
+| M5Stack Basic ＋ LAN Module 13.2 | 3回で8,362件中134件が抜け（1.6%） | 5回とも抜けなし（計12,982件） |
+
+- **内蔵Ethernetを使うときは、この修正を入れます。** CoreP4Xでは、毎秒1件でも修正なしで305件中18件が抜けました。
+- M5Stack Basic ＋ LAN Module 13.2は、毎秒1件の5分間テストなら、修正なしでも抜けはありませんでした。
+- 修正ありのM5Stackでは、同じ時間に送れる件数が約5%減りました。また5回中1回、pingの応答が最大約1秒遅れました（原因は不明）。
+- PR 38とこのブランチは、どちらもルートに `Kconfig` を追加します。PR 38をそのままマージすると衝突します。
 
 ## 7. 結果を記録する
 
@@ -405,6 +471,8 @@ EOF
 テスト2の構成は、`ethernet-jazzy`（`909ced0`）を取り込んだ以外、テスト1と同じです。数えた番号は2〜314で、0番と1番が届いていない理由もテスト1と同じです。
 
 6-5の修正後にも、同じM5Stackの構成で再テストし、合格しました（往復311件、310秒、抜け・エラー・再起動なし）。待ち時間の上限を3秒にした版では、IPアドレスが取れる前に時間切れになり、起動を中止することも確認しました。その後に `wifi.c` をビルドから除いた版（`8aeb2e7`）でも、5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。修正後のWi-Fi版（`1abea26`、コードは `8aeb2e7` と同じ）も、ESP32-S3で5分間のテストに合格しました（往復315件、314秒、抜け・エラー・再起動なし）。M5Stack Basic（無印のESP32）のWi-Fi版も、同じコードで合格しました（往復314件、313秒、抜け・エラー・再起動なし）。
+
+M5Stack CoreP4X（ESP32-P4 v3.2）は、6-7の変更を入れて5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。このテストの時点では、電源の処理は出力方式の変更とPHYのリセット解除を含まない版でした。それらを加えた最終版では、電源を約9秒切ってからの起動と、短時間の双方向通信を確認しました。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
@@ -431,6 +499,9 @@ PRには、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を適
 | 設定を変えても反映されない | `sdkconfig.defaults` は、`sdkconfig` があると反映されない。`set-target` からやり直す。`-B build_m5stack` で作った場合は、`build_m5stack` と `sdkconfig.m5stack` を消してからビルドする |
 | Wi-Fiにつながらず、`reason=15` を繰り返す | パスワードが違う可能性が高い。`wifi_secrets.h` を直し、ビルドからやり直す |
 | Wi-Fiにつながらない（その他） | 2.4 GHzのSSIDか。値を `wifi_secrets.example.h` に書いていないか |
+| ESP32-P4で `emac_esp32_init` の `reset timeout` が出て再起動を繰り返す | PHYから50 MHzのクロックが来ていない。PHYの電源、リセット、RMIIのCLKピンを確認する（CoreP4Xは6-7） |
+| ESP32-P4で番号が抜ける、または途中で通信が止まる | 6-8の修正が入っているか |
+| CoreP4Xで `waiting for download` と出て起動しない | 書き込みモードになっている。電源ボタンを短く1回押す |
 | `Ethernet Link Up` が出ない | LANケーブルが両端とも挿さり、LEDが光っているか。モジュールの電源 |
 | `ping` は通るが `matched` が出ない | `embeddedRTPS` が `451763e` か。5-1の環境変数、`ufw`、ルーターのマルチキャスト制限 |
 | Jetsonが複数のLANにつながっていて、`matched` が出ない | ESP32と同じLANだけを残し、ほかを一時的に切る（12月28日は2つのLANにつないだままで通信できた） |
