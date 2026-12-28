@@ -62,6 +62,7 @@ docker run --rm hello-world
 ### 3-2. ESP-IDF v5.5.7のイメージを作る
 
 mros2のビルドにはJinja2が必要なので、公式イメージに追加します。
+最後の行は、自分のユーザーIDで動かしたときに `Permission denied: '/opt/esp/root_managed_components'` で止まるのを防ぎます。
 
 ```bash
 mkdir -p ~/mros2-esp32-jazzy/docker
@@ -69,6 +70,7 @@ cat > ~/mros2-esp32-jazzy/docker/Dockerfile <<'EOF'
 FROM espressif/idf:v5.5.7
 SHELL ["/bin/bash", "-c"]
 RUN . "$IDF_PATH/export.sh" && python3 -m pip install --no-cache-dir Jinja2
+RUN mkdir -p -m 1777 /opt/esp/root_managed_components
 EOF
 docker build -t mros2-idf:v5.5.7 ~/mros2-esp32-jazzy/docker
 ```
@@ -279,11 +281,13 @@ grep -E 'NETIF_ETHERNET|USE_W5500|SPI_.*GPIO|LWIP_IPV6' sdkconfig
 
 | 項目 | テスト1（Wi-Fi） | テスト2（Ethernet） |
 | --- | --- | --- |
-| 実施日 |  |  |
-| ボード／モジュール |  |  |
-| ESP32 → Jetson |  |  |
-| Jetson → ESP32 |  |  |
-| 5分間の連続動作 |  |  |
+| 実施日 | 2026-12-28 |  |
+| ボード／モジュール | ESP32-S3（内蔵Wi-Fi） |  |
+| ESP32 → Jetson | 合格（314件、抜けなし） |  |
+| Jetson → ESP32 | 合格（314件、抜けなし） |  |
+| 5分間の連続動作 | 合格（313秒、エラー・再起動なし） |  |
+
+テスト1の構成は、mros2-esp32 `main`（`d719064`）+ mros2 PR 67（`bf06bd3`、embeddedRTPS `451763e`）、ESP-IDF v5.5.7、Jetson OrinのROS 2 Jazzy（`rmw_fastrtps_cpp`）、mros2-host-examples `60ca15b` です。件数は、返信ノードが動いている間に往復した番号2〜315を数えたものです。ESP32が起動直後に送った0番と1番は、相手を見つける前だったため届いていません。
 
 使ったコミットは、次のコマンドで控えます。
 
