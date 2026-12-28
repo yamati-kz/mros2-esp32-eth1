@@ -28,7 +28,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | M5Stack Basic（Wi-Fi） | 合格 |
 | M5Stack Basic ＋ LAN Module 13.2（Ethernet） | 合格 |
 | ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
-| M5Stack CoreP4X（Ethernet） | 合格（6-7の変更が必要。変更はまだ本体のコードに入っていない） |
+| M5Stack CoreP4X（Ethernet） | 合格（6-7のパッチが必要） |
 | ESP32-P4-Function-EV-Board v1.5.2（Ethernet） | 合格（6-9。6-8の修正を加える） |
 | M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
 
@@ -369,6 +369,8 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack_wifi \
 - 起動中にリンクが切れても失敗とせず、上限まで待ちます。
 - Ethernetの設定項目を、`sub_uint16_ethernet/main` からコンポーネントの `Kconfig` へ移しました。どのアプリでも、ファイルをコピーせずに `sdkconfig` だけで切り替えられます。`menuconfig` では「Component config」→「mros2-esp32」にあります。
 - Ethernetを選んだときは `wifi.c` をビルドから除きます。Wi-FiのないESP32-P4でもビルドできます。
+- ESP32-P4では、RMIIの7本のピンを設定で変えられます（既定値は、ESP-IDFの既定値と同じ）。
+- 確認した版は、ESP-IDF v5.5.7です。
 - W5500を2台つなぐとき、それぞれのドライバーを使うように直しました（実機は未確認）。
 
 ### 6-6. M5Stack Unit PoE-P4を使う場合（入荷待ち、実機は未確認）
@@ -391,15 +393,15 @@ EOF
 
 書き込む前に、次の2点を確認します。
 
-- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。RMIIのピン（CLKなど）もESP-IDFの既定値と違う場合は、6-7のパッチで設定できます。
+- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。RMIIのピン（CLKなど）も既定値と違う場合は、6-7のように `CONFIG_EXAMPLE_ETH_RMII_..._GPIO` で設定します。
 - **通信のロック**：内蔵Ethernetでは、6-8の修正（PR 38）も入れます。
 - **チップの版**：`esptool.py chip_id` で調べます。ESP-IDF v5.5.7の既定はv3.1以降向けです。v1.xなど3.0より前なら `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` を、v3.0なら `CONFIG_ESP32P4_REV_MIN_300=y` を設定に足します。
 
 ### 6-7. M5Stack CoreP4Xを使う場合
 
-ESP32-P4に内蔵のEthernetとIP101を使います。今の `ethernet-jazzy` のコードだけでは動かず、次の3つの変更が必要です。[docs/corep4x/corep4x.patch](corep4x/corep4x.patch) にまとめてあります。
+ESP32-P4に内蔵のEthernetとIP101を使います。次の3つが必要です。1は設定だけで済み、2と3は [docs/corep4x/corep4x.patch](corep4x/corep4x.patch) にまとめてあります。
 
-1. **RMIIのピンを設定できるようにする**：CoreP4Xは、CLK・TX_EN・TXD0のピンがESP-IDFの既定値と違います。
+1. **RMIIのピンを設定する**：CoreP4Xは、CLK・TX_EN・TXD0のピンが既定値と違います。
 2. **PHYの電源を入れる**：PHYの電源（L3B）は、IOエキスパンダー（M5IOE1）のPYG12で入れます。電源を入れ直した直後は出力がオープンドレインなので、プッシュプルに変えないと電源が入りません。その後、PHYのリセット（GPIO52）を解除してからEthernetを初期化します。
 3. **通信のロックを直す**：6-8のPR 38の修正です。
 
@@ -427,6 +429,7 @@ CONFIG_EXAMPLE_ETH_PHY_ADDR=1
 CONFIG_EXAMPLE_ETH_RMII_CLK_GPIO=32
 CONFIG_EXAMPLE_ETH_RMII_TX_EN_GPIO=33
 CONFIG_EXAMPLE_ETH_RMII_TXD0_GPIO=41
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 EOF
 PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_corep4x \
@@ -522,7 +525,7 @@ PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_p4ev \
 
 M5Stack CoreP4X（ESP32-P4 v3.2）は、6-7の変更を入れて5分間のテストに合格しました（往復312件、311秒、抜け・エラー・再起動なし）。このテストの時点では、電源の処理は出力方式の変更とPHYのリセット解除を含まない版でした。それらを加えた最終版では、電源を約9秒切ってからの起動と、短時間の双方向通信を確認しました。
 
-ESP32-P4-Function-EV-Board（基板v1.5.2、チップv1.3）は、6-9の手順の構成で5分間のテストに合格しました（往復316件、抜け・エラー・再起動・リンク切れなし）。修正なしの版は、高負荷のテストだけを行いました（6-8）。
+ESP32-P4-Function-EV-Board（基板v1.5.2、チップv1.3）は、6-9の手順の構成で5分間のテストに合格しました（往復316件、抜け・エラー・再起動・リンク切れなし）。修正なしの版は、高負荷のテストだけを行いました（6-8）。RMIIのピンを設定できるようにした後の版でも、既定のピンのままで、短時間の双方向通信を確認しました。CoreP4Xは、同じピン設定をパッチで加えた版で合格しています。設定を本体に移した後は、ビルドだけを確認しました。
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
