@@ -2,7 +2,7 @@
 
 作成日：2026年12月28日（12月29日更新）
 
-このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2 PR 67（マージ済み）の内容はまだ含まないので、手順4-1で適用します。
+このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2は、Jazzyに対応した[v0.7.0](https://github.com/mROS-base/mros2/releases/tag/v0.7.0)を参照します。
 
 ## 1. 目的と進め方
 
@@ -12,12 +12,12 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 
 | テスト | 通信 | 使うコード | 合格の条件 |
 | --- | --- | --- | --- |
-| 1 | Wi-Fi | 最新の `main` ＋ [mros2 PR 67](https://github.com/mROS-base/mros2/pull/67) | ESP32とJetsonの両方で受信ログが出る |
+| 1 | Wi-Fi | 最新の `main` ＋ [mros2 v0.7.0](https://github.com/mROS-base/mros2/releases/tag/v0.7.0) | ESP32とJetsonの両方で受信ログが出る |
 | 2 | Ethernet（W5500） | テスト1 ＋ [mros2-esp32-eth1 の ethernet-jazzy](https://github.com/yamati-kz/mros2-esp32-eth1/tree/ethernet-jazzy) | 同上 |
 
 注意点は2つあります。
 
-- **Jazzyにはmros2 PR 67が必要です。** 12月28日にmros2の `main` へマージされましたが、mros2-esp32の `main` が参照するmros2にはまだ反映されていないので、手順4-1で適用します。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
+- **Jazzyにはmros2 v0.7.0以降が必要です。** Jazzy対応（[PR 67](https://github.com/mROS-base/mros2/pull/67)）は、12月28日に公開されたv0.7.0に入りました。このブランチはv0.7.0を参照しますが、本家のmros2-esp32の `main` は、12月29日の時点でまだv0.6.0を参照しています。そのため、本家の `main` を使うテスト1では、手順4-1でv0.7.0に上げます。PR 67の報告では、この対応がないとJazzyのノードをまったく発見できません。
 - **PR 27のブランチは、そのままではEthernetのテストに使えません。** ルートの `CMakeLists.txt` にEthernetのソースが登録されていないためです。登録済みの `ethernet-spi` から分岐した、このブランチを使います。
 
 2026年12月28日と29日に、次のところまで実機で確認しました。詳しい結果は第7章にあります。
@@ -126,13 +126,13 @@ cd ~/mros2-esp32-jazzy
 git clone --recursive https://github.com/mROS-base/mros2-esp32.git
 cd mros2-esp32
 git switch -c jazzy-test
-git -C mros2 fetch origin pull/67/head:pr67
-git -C mros2 switch pr67
+git -C mros2 fetch --tags origin
+git -C mros2 switch --detach v0.7.0
 git -C mros2 submodule update --init --recursive
 git -C mros2/embeddedRTPS rev-parse --short HEAD
 ```
 
-最後の表示が `451763e` ならJazzy対応が入っています。
+最後の表示が `451763e` ならJazzy対応が入っています。本家の `main` がv0.7.0以降を参照するようになったら、`git -C mros2` の3行は要りません。
 
 イメージとUSB接続の確認を兼ねて、チップの種類を調べます。
 
@@ -291,10 +291,11 @@ cd ~/mros2-esp32-jazzy/mros2-esp32
 git switch -c jazzy-eth-test
 git fetch https://github.com/yamati-kz/mros2-esp32-eth1.git ethernet-jazzy
 git merge --no-edit FETCH_HEAD
+git submodule update --init --recursive
 git -C mros2/embeddedRTPS rev-parse --short HEAD
 ```
 
-最後の表示が `451763e` のままなら、Jazzy対応は残っています。あとで `ethernet-jazzy` の更新を取り込むときは、`git switch` を除いて同じコマンドを実行します。
+`git submodule update` で、mros2をこのブランチが参照するv0.7.0にそろえます。最後の表示が `451763e` なら、Jazzy対応が入っています。あとで `ethernet-jazzy` の更新を取り込むときは、`git switch` を除いて同じコマンドを実行します。
 
 ### 6-3. Ethernet用に設定し、ビルドして書き込む（Lenovo）
 
@@ -553,6 +554,8 @@ M5Stack Unit PoE-P4（チップv1.3）は、12月29日に6-6の設定で5分間�
 
 ESP32-S3 ＋ WIZ850ioの組み合わせは、12月28日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
+12月29日に、このブランチのmros2をv0.7.0に上げました。上のテストで使った `bf06bd3` とv0.7.0の違いは `README.md` だけで、コードとembeddedRTPS（`451763e`）は同じです。v0.7.0に6-8の修正を加えた状態で、`echoback_string` の3構成（ESP32-P4の内蔵Ethernet、ESP32 ＋ W5500、ESP32-S3のWi-Fi）と、`m5stack_sample` を除く他のサンプル9個がビルドできることを確認しました。v0.7.0を書き込んだ実機テストは行っていません。
+
 使ったコミットは、次のコマンドで控えます。
 
 ```bash
@@ -561,7 +564,7 @@ git log --oneline -1
 git submodule status --recursive
 ```
 
-PRには、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を適用したことを書きます。ログを貼る前に、SSIDなどが含まれていないか確認します。
+PRには、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 v0.7.0を使ったことを書きます。ログを貼る前に、SSIDなどが含まれていないか確認します。
 
 ## 8. うまくいかないとき
 
@@ -573,6 +576,7 @@ PRには、この表に加えてESP-IDF v5.5.7、ROS 2 Jazzy、mros2 PR 67を適
 | ソースの取得で `already exists` と出て、`mros2-esp32` の中身が空 | 先に `idf.sh` を実行している。空のフォルダだと確かめてから `sudo rm -r` で消し、取得し直す |
 | `No module named 'jinja2'` | 3-2のイメージ `mros2-idf:v5.5.7` を使っているか |
 | `w5500.mac` の `reset timeout` や `version mismatched` で再起動を繰り返す | W5500とSPIで通信できていない。3.3 V、GNDの共通化、SCLK・MOSI・MISO・SCNnの導通を確認する |
+| 複数のアプリを並行してビルドすると `undefined reference` で失敗する | ビルドのたびに `platform/templates.hpp` が作り直され、上書きし合うため。1つずつビルドするか、`mros2-esp32` のフォルダを分ける |
 | 設定を変えても反映されない | `sdkconfig.defaults` は、`sdkconfig` があると反映されない。`set-target` からやり直す。`-B build_m5stack` で作った場合は、`build_m5stack` と `sdkconfig.m5stack` を消してからビルドする |
 | Wi-Fiにつながらず、`reason=15` を繰り返す | パスワードが違う可能性が高い。`wifi_secrets.h` を直し、ビルドからやり直す |
 | Wi-Fiにつながらない（その他） | 2.4 GHzのSSIDか。値を `wifi_secrets.example.h` に書いていないか |
