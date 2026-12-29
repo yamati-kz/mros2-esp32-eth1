@@ -1,6 +1,6 @@
 # mros2-esp32 PR 27 動作確認手順書（Jazzy / ESP-IDF v5 / Docker）
 
-作成日：2026年12月28日
+作成日：2026年12月28日（12月29日更新）
 
 このブランチ `ethernet-jazzy` は、`ethernet-spi` から分岐し、mROS-base/mros2-esp32の `main`（2026年12月28日時点、`d719064`）を取り込んで、Ethernetの起動処理と設定を直した作業用ブランチです（6-5）。`ethernet-spi` は変更せずに残します。mros2 PR 67（マージ済み）の内容はまだ含まないので、手順4-1で適用します。
 
@@ -20,7 +20,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 - **Jazzyにはmros2 PR 67が必要です。** 12月28日にmros2の `main` へマージされましたが、mros2-esp32の `main` が参照するmros2にはまだ反映されていないので、手順4-1で適用します。PR 67の報告では、これがないとJazzyのノードをまったく発見できません。
 - **PR 27のブランチは、そのままではEthernetのテストに使えません。** ルートの `CMakeLists.txt` にEthernetのソースが登録されていないためです。登録済みの `ethernet-spi` から分岐した、このブランチを使います。
 
-2026年12月28日に、次のところまで実機で確認しました。詳しい結果は第7章にあります。
+2026年12月28日と29日に、次のところまで実機で確認しました。詳しい結果は第7章にあります。
 
 | 構成 | 状態 |
 | --- | --- |
@@ -30,7 +30,7 @@ mROS-base/mros2-esp32の最新の `main` でJazzyとの双方向通信をWi-Fi�
 | ESP32-S3 ＋ WIZ850io（Ethernet） | 未合格（W5500が応答しない） |
 | M5Stack CoreP4X（Ethernet） | 合格（6-7のパッチが必要） |
 | ESP32-P4-Function-EV-Board v1.5.2（Ethernet） | 合格（6-9。6-8の修正を加える） |
-| M5Stack Unit PoE-P4（Ethernet） | ビルドのみ確認（入荷待ち） |
+| M5Stack Unit PoE-P4（Ethernet） | 合格（6-6。6-8の修正を加える） |
 
 ## 2. 構成と準備するもの
 
@@ -255,6 +255,7 @@ ros2 run mros2_echoreply_string echoreply_node
 
 - **M5Stack Basic ＋ LAN Module 13.2**：6-2 → 6-4
 - **ESP32-S3-DevKitC-1 ＋ WIZ850io**：6-1 → 6-2 → 6-3
+- **M5Stack Unit PoE-P4**：6-2 → 6-6
 - **M5Stack CoreP4X**：6-2 → 6-7
 - **ESP32-P4-Function-EV-Board**：6-2 → 6-9
 
@@ -373,29 +374,50 @@ PORT=/dev/ttyACM1 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_m5stack_wifi \
 - 確認した版は、ESP-IDF v5.5.7です。
 - W5500を2台つなぐとき、それぞれのドライバーを使うように直しました（実機は未確認）。
 
-### 6-6. M5Stack Unit PoE-P4を使う場合（入荷待ち、実機は未確認）
+### 6-6. M5Stack Unit PoE-P4を使う場合
 
-ESP32-P4に内蔵のEthernetとIP101を使います。ビルドは次の設定で成功しています。
+ESP32-P4に内蔵のEthernetとIP101を使います。Ethernetのピンは既定値のままで動き、CoreP4Xのような電源の処理も要りません。チップv1.3で確認しました。
+
+1. LANケーブルを、PoEではない普通のLANポートにつなぎます。PoEでの給電と、USBとPoEの同時接続は確認していません。
+2. 書き込み用のUSB Type-Cポート（Download / OTG）とLenovoをつなぎます。隣のUSB Hostポートでは書き込めません。
+3. Lenovoから見えない場合は、横のリセットボタンを長押しし、中の緑のLEDが光ったら離します。LEDが消えると書き込みモードです。
+
+チップの版を調べ、今のプログラムを保存します。ポートは `ls -l /dev/serial/by-id` で確かめます。
 
 ```bash
-cd ~/mros2-esp32-jazzy/mros2-esp32/workspace/echoback_string
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyACM0 chip_id
+```
+
+```bash
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh esptool.py -p /dev/ttyACM0 read_flash 0 0x1000000 /work/backup/poe_p4_factory_16MB.bin
+```
+
+6-2のあと、6-8の修正だけをパッチから取り出して当て、ビルドして書き込みます。6-9などですでに当てているときは、`git apply` の行を飛ばします。6-7のパッチを全部当てているときは、先に6-7の方法で戻します。
+
+```bash
+cd ~/mros2-esp32-jazzy/mros2-esp32
+git apply --include=cmsis-esp32/lwip.c docs/corep4x/corep4x.patch
+cd workspace/echoback_string
 cat > sdkconfig.defaults.poe_p4 <<'EOF'
 CONFIG_LWIP_IPV6=n
 CONFIG_MROS2_ESP32_NETIF_ETHERNET=y
 CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=y
 CONFIG_EXAMPLE_ETH_PHY_IP101=y
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 EOF
-~/mros2-esp32-jazzy/idf.sh idf.py -B build_poe_p4 \
+PORT=/dev/ttyACM0 ~/mros2-esp32-jazzy/idf.sh idf.py -B build_poe_p4 \
   -DIDF_TARGET=esp32p4 -DSDKCONFIG=sdkconfig.poe_p4 \
   -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.poe_p4 \
-  build
+  build flash monitor
 ```
 
-書き込む前に、次の2点を確認します。
+ログに `Ethernet Link Up` と `ETHIP:192.168.x.x` が出たら、Jetsonで5-1から5-4を行います。
 
-- **ピン**：既定値はMDC = 31、MDIO = 52、RST = 51、PHYアドレス = 1です。PoE-P4の回路図と照らし合わせます。RMIIのピン（CLKなど）も既定値と違う場合は、6-7のように `CONFIG_EXAMPLE_ETH_RMII_..._GPIO` で設定します。
-- **通信のロック**：内蔵Ethernetでは、6-8の修正（PR 38）も入れます。
-- **チップの版**：`esptool.py chip_id` で調べます。ESP-IDF v5.5.7の既定はv3.1以降向けです。v1.xなど3.0より前なら `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` を、v3.0なら `CONFIG_ESP32P4_REV_MIN_300=y` を設定に足します。
+- **チップの版**：上の設定は、v1.xなど3.0より前のチップ向けです。ESP-IDF v5.5.7の既定はv3.1以降向けなので、v3.1以降なら `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` を消します。v3.0なら、その行を `CONFIG_ESP32P4_REV_MIN_300=y` に変えます。
+- **ピン**：MDC = 31、MDIO = 52、RST = 51と、RMIIの7本（CLK = 50、TX_EN = 49、TXD0 = 34、TXD1 = 35、CRS_DV = 28、RXD0 = 29、RXD1 = 30）は、[公式ページ](https://docs.m5stack.com/en/unit/Unit_PoE-P4)と既定値が一致します。PHYアドレス（1）は、[公式デモの設定](https://github.com/m5stack/M5Unit-PoE-P4-UserDemo)と一致します。
+- 修正を戻す方法は、6-9と同じです。
 
 ### 6-7. M5Stack CoreP4Xを使う場合
 
@@ -527,7 +549,9 @@ M5Stack CoreP4X（ESP32-P4 v3.2）は、6-7の変更を入れて5分間のテス
 
 ESP32-P4-Function-EV-Board（基板v1.5.2、チップv1.3）は、6-9の手順の構成で5分間のテストに合格しました（往復316件、抜け・エラー・再起動・リンク切れなし）。修正なしの版は、高負荷のテストだけを行いました（6-8）。RMIIのピンを設定できるようにした後の版でも、既定のピンのままで、短時間の双方向通信を確認しました。CoreP4Xは、同じピン設定をパッチで加えた版で合格しています。設定を本体に移した後は、ビルドだけを確認しました。
 
-ESP32-S3 ＋ WIZ850ioの組み合わせは、同じ日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
+M5Stack Unit PoE-P4（チップv1.3）は、12月29日に6-6の設定で5分間のテストに合格しました（往復318件、約317秒、抜け・エラー・再起動・リンク切れなし）。使ったコードは `45e862b` に6-8の修正を加えたものです。同時に毎秒1回送ったpingも、300回すべてに応答がありました。電源はUSBから取りました。PoEでの給電、高負荷のテスト、6-8の修正なしとの比較は行っていません。
+
+ESP32-S3 ＋ WIZ850ioの組み合わせは、12月28日の時点では未合格です。`w5500_reset: reset timeout` となり、W5500からSPIの応答がありませんでした。原因は調査中です。
 
 使ったコミットは、次のコマンドで控えます。
 
