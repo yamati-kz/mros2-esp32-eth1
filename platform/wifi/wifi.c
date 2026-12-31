@@ -5,6 +5,11 @@
  *   Therefore, mROS-base org inherits the Public Domain (or CC0) LICENCE for this file from the original file.
  */
 
+#include "sdkconfig.h"
+
+/* Chips without Wi-Fi, such as the ESP32-P4, cannot compile this file. */
+#if !CONFIG_MROS2_ESP32_NETIF_ETHERNET
+
 #include "wifi.h"
 
 #include "freertos/FreeRTOS.h"
@@ -220,3 +225,5 @@ uint32_t get_mros2_ip_addr(void)
 {
     return s_startup_failed ? 0 : mros2_ip_addr;
 }
+
+#endif /* !CONFIG_MROS2_ESP32_NETIF_ETHERNET */

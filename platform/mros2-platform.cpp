@@ -22,18 +22,30 @@
 #include "mros2-platform.h"
 
 #include "cmsis_os.h"
+#include "sdkconfig.h"
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
+#include "example_ethernet.h"
+#else
 #include "wifi.h"
-
+#endif
 
 /*
  *  Setup network I/F
  */
 extern "C" esp_err_t mros2_platform_network_connect(void)
 {
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
+  init_ethernet();
+#else
   init_wifi();
+#endif
   osKernelStart();
 
   /* get mros2 IP address and set it to RTPS */
+#if CONFIG_MROS2_ESP32_NETIF_ETHERNET
+  uint32_t ipaddr = get_mros2_ip_addr_eth();
+#else
   uint32_t ipaddr = get_mros2_ip_addr();
+#endif
   return mros2_setIPAddrRTPS(ipaddr);
 }
